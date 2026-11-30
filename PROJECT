@@ -1,0 +1,213 @@
+#include <iostream>
+#include <iomanip>
+#include <fstream>
+#include <string>
+using namespace std;
+const int MAX_ITEMS = 100;
+const int GST_SLABS[] = {0, 5, 12, 18, 28};
+struct Item {
+    int code;
+    string name;
+    int quantity;
+    double price;
+    int gstRate;
+};
+struct Cart {
+    Item items[MAX_ITEMS];
+    int count = 0;
+};
+struct Amount {
+    double subtotal;
+    double gst;
+    double total;
+};
+Amount computeAmount(const Item &item) {
+    Amount a;
+    a.subtotal = item.price * item.quantity;
+    a.gst = a.subtotal * item.gstRate / 100.0;
+    a.total = a.subtotal + a.gst;
+    return a;
+}
+double computeAmount(const Cart &cart) {
+    double total = 0;
+    for (int i = 0; i < cart.count; ++i)
+        total += computeAmount(cart.items[i]).total;
+    return total;
+}
+double computeAmount(const Cart &cart, double discountPercent) {
+    double total = computeAmount(cart);
+    if (discountPercent < 0) discountPercent = 0;
+    if (discountPercent > 100) discountPercent = 100;
+    return total - total * discountPercent / 100.0;
+}
+class BillingCounter {
+private:
+    Cart cart;
+    int validGST(int rate) const {
+        for (int r : GST_SLABS)
+            if (r == rate) return 1;
+        return 0;
+    }
+    void printBill(double discountPercent) const {
+        if (cart.count == 0) {
+            cout << "\nCart is empty!\n";
+            return;
+        }
+        double subtotal = 0, totalGST = 0;
+        double slabBase[5] = {0}, slabGST[5] = {0};
+        cout << "\n======================= SUPERMARKET BILL =======================\n";
+        cout << left << setw(8) << "Code" << setw(22) << "Item"
+             << right << setw(8) << "Qty" << setw(12) << "Price"
+             << setw(10) << "GST%" << setw(12) << "Tax" << setw(14) << "Total" << '\n';
+        cout << string(86, '-') << '\n';
+        for (int i = 0; i < cart.count; ++i) {
+            const Item &it = cart.items[i];
+            Amount a = computeAmount(it);
+            cout << left << setw(8) << it.code << setw(22) << it.name
+                 << right << setw(8) << it.quantity << setw(12) << fixed << setprecision(2) << it.price
+                 << setw(10) << it.gstRate << setw(12) << a.gst << setw(14) << a.total << '\n';
+            subtotal += a.subtotal;
+            totalGST += a.gst;
+            for (int s = 0; s < 5; ++s) {
+                if (GST_SLABS[s] == it.gstRate) {
+                    slabBase[s] += a.subtotal;
+                    slabGST[s] += a.gst;
+                    break;
+                }
+            }
+        }
+        cout << string(86, '-') << '\n';
+        cout << "\n-------------------- GST SLAB SUMMARY --------------------\n";
+        cout << left << setw(12) << "GST Slab" << setw(20) << "Taxable Amount"
+             << setw(18) << "GST Amount" << '\n';
+        for (int s = 0; s < 5; ++s) {
+            if (slabBase[s] > 0) {
+                cout << left << setw(12) << (to_string(GST_SLABS[s]) + "%")
+                     << setw(20) << fixed << setprecision(2) << slabBase[s]
+                     << setw(18) << slabGST[s] << '\n';
+            }
+        }
+double beforeDiscount = subtotal + totalGST;
+        double finalTotal = computeAmount(cart, discountPercent);
+        double discount = beforeDiscount - finalTotal;
+        cout << "\nSubtotal (before GST): Rs. " << fixed << setprecision(2) << subtotal << '\n';
+        cout << "Total GST:             Rs. " << totalGST << '\n';
+        cout << "Total before discount: Rs. " << beforeDiscount << '\n';
+        cout << "Membership discount (" << discountPercent << "%): Rs. " << discount << '\n';
+        cout << "===============================================================\n";
+        cout << "FINAL AMOUNT:          Rs. " << finalTotal << '\n';
+        cout << "===============================================================\n";
+        appendBillToFile(discountPercent, subtotal, totalGST, beforeDiscount, discount, finalTotal, slabBase, slabGST);
+    }
+    void appendBillToFile(double discountPercent, double subtotal, double totalGST,
+                          double beforeDiscount, double discount, double finalTotal,
+                          const double slabBase[], const double slabGST[]) const {
+        ofstream fout("sales_today.txt", ios::app);
+        if (!fout) {
+            cout << "Warning: Could not open sales_today.txt for writing.\n";
+            return;
+        }
+        fout << "\n======================= BILL =======================\n";
+        fout << left << setw(8) << "Code" << setw(22) << "Item"
+             << right << setw(8) << "Qty" << setw(12) << "Price"
+             << setw(10) << "GST%" << setw(12) << "Tax" << setw(14) << "Total" << '\n';
+        for (int i = 0; i < cart.count; ++i) {
+            const Item &it = cart.items[i];
+            Amount a = computeAmount(it);
+            fout << left << setw(8) << it.code << setw(22) << it.name
+                 << right << setw(8) << it.quantity << setw(12) << fixed << setprecision(2) << it.price
+                 << setw(10) << it.gstRate << setw(12) << a.gst << setw(14) << a.total << '\n';
+        }
+        fout << "\nGST SLAB SUMMARY\n";
+        fout << left << setw(12) << "GST Slab" << setw(20) << "Taxable Amount"
+             << setw(18) << "GST Amount" << '\n';
+        for (int s = 0; s < 5; ++s)
+            if (slabBase[s] > 0)
+                fout << left << setw(12) << (to_string(GST_SLABS[s]) + "%")
+                     << setw(20) << slabBase[s] << setw(18) << slabGST[s] << '\n';
+        fout << "\nSubtotal: Rs. " << subtotal << "\nTotal GST: Rs. " << totalGST
+             << "\nTotal before discount: Rs. " << beforeDiscount
+             << "\nMembership discount (" << discountPercent << "%): Rs. " << discount
+             << "\nFINAL AMOUNT: Rs. " << finalTotal << "\n";
+        fout << "===================================================\n";
+        fout.close();
+        cout << "\nBill appended to sales_today.txt\n";
+    }
+public:
+    void addItem() {
+        if (cart.count >= MAX_ITEMS) {
+            cout << "Cart is full!\n";
+            return;
+        }
+Item it;
+        cout << "\nEnter item code: ";
+        cin >> it.code;
+        cin.ignore(10000, '\n');
+        cout << "Enter item name: ";
+        getline(cin, it.name);
+        cout << "Enter quantity: ";
+        cin >> it.quantity;
+        cout << "Enter price per unit (before GST): Rs. ";
+        cin >> it.price;
+        cout << "Enter GST slab (0, 5, 12, 18, 28): ";
+        cin >> it.gstRate;
+        if (it.quantity <= 0 || it.price < 0 || !validGST(it.gstRate)) {
+            cout << "Invalid input! Quantity must be positive, price non-negative, and GST must be a valid slab.\n";
+            return;
+        }
+        cart.items[cart.count++] = it;
+        cout << "Item added successfully.\n";
+    }
+    void showCart() const {
+        if (cart.count == 0) {
+            cout << "\nCart is empty!\n";
+            return;
+        }
+        cout << "\nCurrent cart items:\n";
+        for (int i = 0; i < cart.count; ++i) {
+            const Item &it = cart.items[i];
+            Amount a = computeAmount(it);
+            cout << i + 1 << ". " << it.name << " | Qty: " << it.quantity
+                 << " | Unit price: Rs. " << fixed << setprecision(2) << it.price
+                 << " | GST: " << it.gstRate << "% | Item total: Rs. " << a.total << '\n';
+        }
+        cout << "Cart total (including GST): Rs. " << computeAmount(cart) << '\n';
+    }
+    void checkout() {
+        if (cart.count == 0) {
+            cout << "\nCart is empty! Add items first.\n";
+            return;
+        }
+        char member;
+        cout << "Is the customer a membership holder? (y/n): ";
+        cin >> member;
+        double discountPercent = (member == 'y' || member == 'Y') ? 10.0 : 0.0;
+        printBill(discountPercent);
+        cart.count = 0;
+    }
+    void run() {
+        int choice;
+        do {
+            cout << "\n========== SUPERMARKET BILLING COUNTER ==========\n";
+            cout << "1. Add item to cart\n";
+            cout << "2. View cart\n";
+            cout << "3. Checkout and print bill\n";
+            cout << "4. Exit\n";
+            cout << "Enter choice: ";
+            cin >> choice;
+                        switch (choice) {
+                case 1: addItem(); break;
+                case 2: showCart(); break;
+                case 3: checkout(); break;
+                case 4: cout << "Thank you! Exiting billing counter.\n"; break;
+                default: cout << "Invalid choice. Try again.\n";
+            }
+        } while (choice != 4);
+    }
+};
+int main() {
+    BillingCounter counter;
+    counter.run();
+    return 0;
+}
+
